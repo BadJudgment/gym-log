@@ -1,8 +1,9 @@
 // Everything that talks to Supabase: accounts, syncing your log, and friends.
 import { createClient } from '@supabase/supabase-js';
 
-const URL = import.meta.env.VITE_SUPABASE_URL;
-const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+// Accept the project URL however it was pasted: with or without a trailing slash or /rest/v1.
+const URL = (import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '').replace(/\/(rest|auth)\/v1$/, '');
+const KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
 export const sb = URL && KEY ? createClient(URL, KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }) : null;
 export const configured = !!sb;
