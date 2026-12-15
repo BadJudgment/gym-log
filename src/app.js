@@ -572,6 +572,18 @@ function vRecentAch(P){
   return`<h2 style="margin:22px 0 10px">Recent achievements</h2><div class="card">${list.map(r=>{const a=ACH_BY_ID[r.id],mine=r.user_id===ACC.profile.id;
     return`<button class="who" style="width:100%;background:none;text-align:left;padding:10px 0" data-act="profile" data-id="${esc(r.user_id)}">${medal(a,true,'sm')}<span class="sp"><b>${esc(nameOf(P[r.user_id]))}${mine?' (you)':''}</b> unlocked <b>${esc(a.name)}</b><br><span class="muted small">${esc(descOf(a,U()))}</span></span><span class="muted small">${esc(day(+new Date(r.earned_at)))}</span></button>`}).join('')}</div>`;
 }
+// Shows how the weight badges were counted: each workout's weight × reps total, oldest first.
+function volBreakdown(a){
+  const ss=[...S.sessions].sort((x,y)=>x.start-y.start);if(!ss.length)return'';
+  let run=0;const rows=ss.map(s=>{const v=vol(s);run+=v;return{s,v,run}});
+  const show=rows.length>12?rows.slice(-12):rows,cum=a.stat==='vol';
+  return`<div style="width:100%;text-align:left;margin-top:8px"><div class="sec" style="margin-top:4px">How it's counted</div>
+   <p class="muted small" style="margin:0 0 8px">Each set adds weight × reps (3 sets of 10 at 100 ${U()} = 3,000 ${U()}). Assisted machines and plain bodyweight sets add nothing.</p>
+   ${rows.length>show.length?`<p class="muted small" style="margin:0 0 4px">Showing your last ${show.length} of ${rows.length} workouts.</p>`:''}
+   <div class="scroll"><table style="font-size:14px"><thead><tr><th style="text-align:left">Workout</th><th style="text-align:right">This workout</th>${cum?'<th style="text-align:right">Running total</th>':''}</tr></thead>
+   <tbody>${show.map(x=>`<tr><td>${esc(x.s.name||'Workout')}<br><span class="muted">${esc(day(x.s.start))}</span></td><td style="text-align:right">${fmtN(x.v)}</td>${cum?`<td style="text-align:right">${fmtN(x.run)}</td>`:''}</tr>`).join('')}</tbody></table></div>
+   <p class="small muted" style="margin:8px 0 0">Every set is listed in the History tab.</p></div>`;
+}
 const RX=[['fire','🔥'],['strong','💪'],['clap','👏']];
 function post(w,P){
   const p=P[w.user_id],sm=w.summary||{},mine=w.user_id===ACC.profile.id,myR=w.reactions.find(r=>r.user_id===ACC.profile.id);
@@ -599,7 +611,10 @@ function vAccountCard(){
 async function busy(btn,fn){if(btn){btn.disabled=true}try{await fn()}catch(e){toast(e.message||'Something went wrong')}finally{if(btn)btn.disabled=false}}
 Object.assign(A,{
   achinfo(b){const a=ACH_BY_ID[b.dataset.id];if(!a)return;const own=!!b.dataset.own,e=own?myAch()[a.id]:null;let st='';
-    if(own){if(e)st=`<p><b>Unlocked ${esc(achDate(e.t))}</b></p>`;else{const [c,t]=achProgress(a);st=`<p class="muted">${t>1?`Progress: ${fmtN(c)} / ${fmtN(t)}`:'Not unlocked yet'}</p>${t>1?`<span class="mini" style="height:10px"><i style="width:${c/t*100}%"></i></span>`:''}`}}
+    if(own){const ws=e?.sid&&S.sessions.find(x=>x.id===e.sid);
+      if(e)st=`<p><b>Unlocked ${esc(achDate(e.t))}</b>${ws?`<br><span class="muted">Earned in your ${esc(ws.name||'Workout')} workout on ${esc(dayL(ws.start))}</span>`:''}</p>`;
+      else{const [c,t]=achProgress(a);st=`<p class="muted">${t>1?`Progress: ${fmtN(c)} / ${fmtN(t)}`:'Not unlocked yet'}</p>${t>1?`<span class="mini" style="height:10px"><i style="width:${c/t*100}%"></i></span>`:''}`}
+      if(a.stat==='vol'||a.stat==='volSession')st+=volBreakdown(a);}
     sheet(`<div style="display:grid;justify-items:center;text-align:center;gap:8px">${medal(a,own?!!e:true,'lg')}<h2>${esc(a.name)}</h2><p style="margin:0">${esc(descOf(a,U()))}</p>${st}</div><button class="ghost" data-act="closeov" style="width:100%;margin-top:16px">Close</button>`)},
   profile(b){const id=b.dataset.id,p=people()[id];if(!p)return;const mine=id===ACC.profile.id;
     const earned={};for(const r of SOC.ach)if(r.user_id===id&&ACH_BY_ID[r.id])earned[r.id]={t:+new Date(r.earned_at)};

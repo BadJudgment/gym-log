@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:db": "bash supabase/test/run.sh"
+    "test:db": "bash supabase/test/run.sh",
+    "test": "node tests/achievements.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1"
