@@ -161,9 +161,10 @@ function vAchievements(){
    <p class="muted small">${ACC.profile?'Friends see these on your profile and when you unlock a new one.':'Create an account on the Friends tab to share these with friends.'}</p>${badgeGrid(e,true)}</div>`;
 }
 function vNextAch(){
-  const e=myAch(),next=ACH.filter(a=>!e[a.id]&&a.stat!=='friends'&&targetOf(a,U())>1).map(a=>{const [c,t]=achProgress(a);return{a,c,t,f:c/t}}).filter(x=>x.f>0).sort((x,y)=>y.f-x.f).slice(0,2);
-  if(!next.length)return'';
-  return`<div class="card nexta"><h3>Next achievements</h3>${next.map(x=>`<button class="who" style="width:100%;background:none;text-align:left;padding:10px 0" data-act="achinfo" data-id="${x.a.id}" data-own="1">${medal(x.a,false,'sm')}<span class="sp"><b>${esc(x.a.name)}</b><br><span class="muted small">${esc(descOf(x.a,U()))}</span><span class="mini" style="margin-top:6px"><i style="width:${x.f*100}%"></i></span></span><span class="small muted">${fmtN(x.c)} / ${fmtN(x.t)}</span></button>`).join('')}</div>`;
+  const e=myAch(),got=Object.keys(e).filter(id=>ACH_BY_ID[id]).length;
+  let next=ACH.filter(a=>!e[a.id]&&a.stat!=='friends'&&targetOf(a,U())>1).map(a=>{const [c,t]=achProgress(a);return{a,c,t,f:c/t}}).filter(x=>x.f>0).sort((x,y)=>y.f-x.f).slice(0,2);
+  if(!next.length)next=ACH.filter(a=>!e[a.id]&&a.stat!=='friends').slice(0,2).map(a=>{const [c,t]=achProgress(a);return{a,c,t,f:c/t}});
+  return`<div class="card nexta"><div class="row"><h3 class="sp">Achievements</h3><span class="muted small">${got} of ${ACH.length}</span><a class="btnlink sm" href="#achievements">See all</a></div>${next.map(x=>`<button class="who" style="width:100%;background:none;text-align:left;padding:10px 0" data-act="achinfo" data-id="${x.a.id}" data-own="1">${medal(x.a,false,'sm')}<span class="sp"><b>${esc(x.a.name)}</b><br><span class="muted small">${esc(descOf(x.a,U()))}</span>${x.t>1?`<span class="mini" style="margin-top:6px"><i style="width:${x.f*100}%"></i></span>`:""}</span><span class="small muted">${x.t>1?fmtN(x.c)+" / "+fmtN(x.t):""}</span></button>`).join('')}</div>`;
 }
 
 /* ---------- friends ---------- */
@@ -322,7 +323,7 @@ function vHistory(){
 
 let selM=null;
 function vProgress(){
-  if(!S.sessions.length)return`<h2>Progress</h2><div class="empty"><p class="muted">Log a workout and your strength charts, weekly volume and records show up here.</p><a href="#today">Start a workout</a></div>`;
+  if(!S.sessions.length)return`<h2>Progress</h2><div class="empty"><p class="muted">Log a workout and your strength charts, weekly volume and records show up here.</p><a href="#today">Start a workout</a></div>${vAchievements()}`;
   const st=stats(),used=new Set();for(const s of S.sessions)for(const e of s.ex)if(MV[e.m])used.add(e.m);
   const ms=[...used];if(!selM||!used.has(selM))selM=ms[0];
   const wk=weekStart(Date.now());
@@ -392,11 +393,11 @@ function vLibrary(){
 }
 
 /* ---------- routing / render ---------- */
-const VIEWS={today:vToday,friends:vFriends,history:vHistory,progress:vProgress,library:vLibrary};
+const VIEWS={today:vToday,friends:vFriends,history:vHistory,progress:vProgress,library:vLibrary,achievements:()=>vAchievements()};
 function cur(){const h=location.hash.slice(1);return VIEWS[h]?h:'today'}
 function route(){
   const v=cur();
-  document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+v));
+  const nv=v==='achievements'?'progress':v;document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+nv));
   chartRO.disconnect();
   $('#view').innerHTML=VIEWS[v]();
   if(v==='progress'&&$('#chart'))chartRO.observe($('#chart'));
