@@ -167,5 +167,13 @@ create policy nudges_seen on public.nudges for update to authenticated
 revoke update on public.nudges from authenticated, anon;
 grant update (seen) on public.nudges to authenticated;
 
+-- ---------- table access for signed-in users ----------
+-- Newer Supabase projects don't grant this automatically. The policies above still decide which rows each person can touch.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.profiles, public.user_data, public.workouts, public.workout_details, public.reactions to authenticated;
+grant select, insert, delete on public.friendships, public.nudges to authenticated;
+grant update (status) on public.friendships to authenticated;
+grant update (seen) on public.nudges to authenticated;
+
 -- Nothing is readable or writable while signed out.
 revoke all on all tables in schema public from anon;
