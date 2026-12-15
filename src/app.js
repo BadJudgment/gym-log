@@ -349,7 +349,7 @@ function route(){
   chartRO.disconnect();
   $('#view').innerHTML=VIEWS[v]();
   if(v==='progress'&&$('#chart'))chartRO.observe($('#chart'));
-  if(v==='friends'&&ACC.profile&&Date.now()-SOC.at>30000)refreshSocial();
+  if(v==='friends'&&ACC.profile&&Date.now()-SOC.at>10000)refreshSocial();
   tick();
 }
 window.addEventListener('hashchange',()=>{route();scrollTo(0,0)});
