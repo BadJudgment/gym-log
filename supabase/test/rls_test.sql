@@ -80,6 +80,11 @@ do $$ begin
   insert into public.nudges (to_user) values ('00000000-0000-0000-0000-00000000000a');
   raise exception 'FAIL: two nudges in a day';
 exception when unique_violation then raise notice 'ok: one nudge per friend per day'; end $$;
+insert into public.achievements (id, earned_at) values ('first', now());
+do $$ begin
+  insert into public.achievements (user_id, id, earned_at) values ('00000000-0000-0000-0000-00000000000a', 'w250', now());
+  raise exception 'FAIL: gave someone else an achievement';
+exception when insufficient_privilege then raise notice 'ok: cannot award achievements to someone else'; end $$;
 update public.workouts set name = 'hacked';
 select pg_temp.expect((select name from public.workouts) = 'Push', 'friends cannot edit your workouts');
 
@@ -87,6 +92,7 @@ select pg_temp.expect((select name from public.workouts) = 'Push', 'friends cann
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 select pg_temp.expect((select count(*) from public.workouts) = 0, 'stranger still sees nothing');
 select pg_temp.expect((select count(*) from public.reactions) = 0, 'stranger cannot see reactions');
+select pg_temp.expect((select count(*) from public.achievements) = 0, 'stranger cannot see achievements');
 do $$ begin
   insert into public.nudges (to_user) values ('00000000-0000-0000-0000-00000000000a');
   raise exception 'FAIL: stranger nudged';
@@ -103,6 +109,7 @@ update public.nudges set seen = true;
 update public.profiles set share_details = false;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
 select pg_temp.expect((select count(*) from public.workouts) = 1, 'summary still visible with details off');
+select pg_temp.expect((select count(*) from public.achievements) = 1, 'friends see each other''s achievements');
 select pg_temp.expect((select count(*) from public.workout_details) = 0, 'weights hidden with details off');
 
 -- unfriend

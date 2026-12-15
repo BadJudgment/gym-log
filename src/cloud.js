@@ -131,3 +131,13 @@ export async function unseenNudges() {
   return ok(await sb.from('nudges').select('id,from_user,created_at').eq('to_user', me).eq('seen', false).order('created_at', { ascending: false }));
 }
 export const markNudgesSeen = async ids => ids.length && ok(await sb.from('nudges').update({ seen: true }).in('id', ids));
+
+/* ---------- achievements ---------- */
+// Yours and your friends' (the database only returns those).
+export async function visibleAchievements() {
+  return ok(await sb.from('achievements').select('user_id,id,earned_at').order('earned_at', { ascending: false }).limit(2000));
+}
+export async function pushAchievements(list) {
+  if (!list.length) return;
+  ok(await sb.from('achievements').upsert(list.map(a => ({ user_id: me, id: a.id, earned_at: new Date(a.t).toISOString() })), { ignoreDuplicates: true }));
+}

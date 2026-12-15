@@ -10,6 +10,7 @@ It's a web app you install on your phone (a PWA). There's no App Store and nothi
 - **Plans:** splits for 2–6 days a week. Extra exercises rotate weekly; main lifts and their machine change every 4 weeks.
 - **Progress:** strength charts per exercise version, weekly volume, PRs and streaks.
 - **Friends:** add by username or invite link, weekly goal progress, a feed of workouts with 🔥 💪 👏 reactions, and one nudge per friend per day.
+- **Achievements:** 34 badges for milestones, streaks, PRs, total weight lifted, trying new exercise versions and more. They're worked out from your history, and friends see them in the feed and on your profile.
 - **Privacy:** friends see exercise names, set counts and PRs. Weights and reps are visible only if you allow it under More → Account.
 - **Offline:** logs without signal and syncs when you're back online.
 - **Account deletion:** delete your account and data from inside the app.

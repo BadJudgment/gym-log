@@ -1,5 +1,6 @@
 import * as cloud from './cloud.js';
 import {KIND,FAM,GROUPS,RAW,TPL,STEP,DAYS,SPLITS,EQUIP_DEF} from './data.js';
+import {ACH,ACH_GROUPS,ACH_BY_ID,scan,targetOf,descOf,medal} from './achievements.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const S={sessions:[],active:null,prefs:{unit:'lb',rest:90,last:{},lastB:{},step:{},custom:[],customMoves:[],plan:null,equip:null,rotate:true},rest:null};
@@ -90,7 +91,8 @@ function summarize(s){
   const prior=S.sessions.filter(o=>o.start<s.start);
   const ex=s.ex.map(e=>{let pb=null;for(const o of prior)for(const oe of o.ex)if(oe.v===e.v){const b=best(oe.sets,e.v);pb=pb===null?b:Math.max(pb,b)}
     return{n:VR[e.v]?.name||e.v,g:MV[e.m]?.g||'',s:e.sets.length,pr:pb!==null&&best(e.sets,e.v)>pb}});
-  return{mins:Math.max(0,Math.round(((s.end||s.start)-s.start)/6e4)),sets:ex.reduce((x,e)=>x+e.s,0),prs:ex.filter(e=>e.pr).length,ex};
+  const earned=achScan().earned,ach=Object.keys(earned).filter(id=>earned[id].sid===s.id);
+  return{mins:Math.max(0,Math.round(((s.end||s.start)-s.start)/6e4)),sets:ex.reduce((x,e)=>x+e.s,0),prs:ex.filter(e=>e.pr).length,ex,ach};
 }
 
 /* ---------- account ---------- */
@@ -119,13 +121,60 @@ function initAccount(){
   cloud.onAuth((ev,user)=>{if(ev==='PASSWORD_RECOVERY'){ACC.recovery=true;location.hash='#friends'}setTimeout(()=>onUser(user),0)});
 }
 
+/* ---------- achievements ---------- */
+let achCache=null;
+function achScan(){
+  const key=S.sessions.length+'|'+(S.sessions.at(-1)?.id||'')+'|'+U();
+  if(!achCache||achCache.key!==key)achCache={key,...scan(S.sessions,{best,fam:v=>FAM[VR[v]?.k]||'',group:m=>MV[m]?.g,vol,weekStart,unit:U()})};
+  return achCache;
+}
+// Everything you've earned: from your history, plus friend badges and anything already saved to your account.
+function myAch(){
+  const out={...achScan().earned};
+  for(const [id,t] of Object.entries(S.prefs.ach||{}))if(!out[id])out[id]={t};
+  for(const r of SOC.ach)if(r.user_id===ACC.profile?.id&&!out[r.id])out[r.id]={t:+new Date(r.earned_at)};
+  return out;
+}
+function achProgress(a){const st={...achScan().st,friends:SOC.fr.friends.length};return[Math.min(st[a.stat]||0,targetOf(a,U())),targetOf(a,U())]}
+const achDate=t=>new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+function checkSocialAch(){
+  if(!SOC.loaded)return;const have=myAch(),now=Date.now(),got=[];
+  for(const a of ACH)if(a.stat==='friends'&&!have[a.id]&&SOC.fr.friends.length>=targetOf(a,U())){(S.prefs.ach||={})[a.id]=now;got.push(a)}
+  if(got.length){savePrefs();toast('Achievement unlocked: '+got.map(a=>a.name).join(', '))}
+}
+async function syncAch(){
+  if(!ACC.profile||!SOC.achOk)return;
+  const mine=new Set(SOC.ach.filter(r=>r.user_id===ACC.profile.id).map(r=>r.id)),have=myAch();
+  const missing=Object.entries(have).filter(([id])=>!mine.has(id)&&ACH_BY_ID[id]).map(([id,x])=>({id,t:x.t}));
+  if(!missing.length)return;
+  try{await cloud.pushAchievements(missing);for(const m of missing)SOC.ach.push({user_id:ACC.profile.id,id:m.id,earned_at:new Date(m.t).toISOString()})}catch(e){console.warn('achievements',e)}
+}
+function badgeGrid(earned,showLocked){
+  return ACH_GROUPS.map(([g,label])=>{const list=ACH.filter(a=>a.g===g&&(showLocked||earned[a.id]));if(!list.length)return'';
+    return`<div class="sec">${label}</div><div class="ach">${list.map(a=>{const e=earned[a.id];let sub;
+      if(e)sub=esc(achDate(e.t));else{const [c,t]=achProgress(a);sub=t>1?`<span class="mini"><i style="width:${c/t*100}%"></i></span>${fmtN(c)} / ${fmtN(t)}`:'Locked'}
+      return`<button class="badge${e?'':' locked'}" data-act="achinfo" data-id="${a.id}" data-own="${showLocked?1:''}">${medal(a,!!e)}<b>${esc(a.name)}</b><span>${sub}</span></button>`}).join('')}</div>`}).join('');
+}
+function vAchievements(){
+  const e=myAch(),n=Object.keys(e).filter(id=>ACH_BY_ID[id]).length;
+  return`<div class="card"><div class="row"><h2 class="sp">Achievements</h2><span class="num" style="font-size:28px">${n}<span class="muted" style="font-size:18px"> / ${ACH.length}</span></span></div>
+   <p class="muted small">${ACC.profile?'Friends see these on your profile and when you unlock a new one.':'Create an account on the Friends tab to share these with friends.'}</p>${badgeGrid(e,true)}</div>`;
+}
+function vNextAch(){
+  const e=myAch(),next=ACH.filter(a=>!e[a.id]&&a.stat!=='friends'&&targetOf(a,U())>1).map(a=>{const [c,t]=achProgress(a);return{a,c,t,f:c/t}}).filter(x=>x.f>0).sort((x,y)=>y.f-x.f).slice(0,2);
+  if(!next.length)return'';
+  return`<div class="card nexta"><h3>Next achievements</h3>${next.map(x=>`<button class="who" style="width:100%;background:none;text-align:left;padding:10px 0" data-act="achinfo" data-id="${x.a.id}" data-own="1">${medal(x.a,false,'sm')}<span class="sp"><b>${esc(x.a.name)}</b><br><span class="muted small">${esc(descOf(x.a,U()))}</span><span class="mini" style="margin-top:6px"><i style="width:${x.f*100}%"></i></span></span><span class="small muted">${fmtN(x.c)} / ${fmtN(x.t)}</span></button>`).join('')}</div>`;
+}
+
 /* ---------- friends ---------- */
-const SOC={at:0,loaded:false,fr:{friends:[],incoming:[],outgoing:[]},feed:[],nudged:new Set(),inbox:[],err:'',busy:false};
+const SOC={ach:[],achOk:false,at:0,loaded:false,fr:{friends:[],incoming:[],outgoing:[]},feed:[],nudged:new Set(),inbox:[],err:'',busy:false};
 async function refreshSocial(){
   if(!ACC.profile||SOC.busy)return;SOC.busy=true;
   try{const [fr,feed,sent,inbox]=await Promise.all([cloud.friendList(),cloud.feed(Date.now()-182*864e5),cloud.nudgesSentToday(),cloud.unseenNudges()]);
     Object.assign(SOC,{fr,feed,nudged:new Set(sent),inbox,loaded:true,err:'',at:Date.now()})}
   catch(e){SOC.err=e.message}
+  try{SOC.ach=await cloud.visibleAchievements();SOC.achOk=true}catch(e){SOC.achOk=false;console.warn('achievements unavailable',e.message)}
+  checkSocialAch();await syncAch();
   SOC.busy=false;
   if(cur()==='friends'||(cur()==='today'&&!S.active)){const y=scrollY;route();scrollTo(0,y)}
 }
@@ -185,6 +234,7 @@ function vToday(){
       <div class="stat"><div class="num">${st.streak}</div><div>week streak</div></div>
       <div class="stat"><div class="num">${st.prs}</div><div>PRs in 30 days</div></div>
       <div class="stat"><div class="num">${st.total}</div><div>workouts logged</div></div></div>
+      ${vNextAch()}
       ${vPlan()}
       ${vBalance()}
       <details ${plan()?'':'open'} style="margin-top:22px"><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center"><h2 style="font-size:26px">${plan()?'Other workouts':'Or pick a single workout'}</h2></summary>
@@ -286,6 +336,7 @@ function vProgress(){
       <div class="stat"><div class="num">${st.total}</div><div>workouts logged</div></div>
       <div class="stat"><div class="num">${st.streak}</div><div>weeks in a row</div></div>
       <div class="stat"><div class="num">${st.prs}</div><div>PRs in 30 days</div></div></div>
+    ${vAchievements()}
     <div class="card"><div class="row"><h2 class="sp">Strength by exercise</h2>
     <select id="selm" aria-label="Exercise" style="width:auto">${ms.map(m=>`<option value="${esc(m)}" ${m===selM?'selected':''}>${esc(MV[m].name)}</option>`).join('')}</select></div>
     <p class="muted small">Estimated one-rep max for each version you've logged, so you can see machine and free-weight progress side by side.</p>
@@ -404,14 +455,15 @@ const A={
     const pl=plan();if(a.plan!=null&&pl&&pl.split===a.split){pl.next=(a.plan+1)%split()[2].length;savePrefs()}
     const prs=merged.filter(e=>{const pb=bestEver(e.v);return pb!==null&&best(e.sets,e.v)>pb});
     const firsts=merged.filter(e=>bestEver(e.v)===null);
-    const prev=[...S.sessions].filter(o=>o.name===s.name).sort((x,y)=>y.start-x.start)[0];
+    const prev=[...S.sessions].filter(o=>o.name===s.name).sort((x,y)=>y.start-x.start)[0],had=myAch();
     S.sessions.push(s);saveSession(s);S.active=null;S.rest=null;saveActive();route();setTimeout(refreshSocial,4000);
-    const v=vol(s),pv=prev?vol(prev):0;
+    const v=vol(s),pv=prev?vol(prev):0,now=myAch(),unlocked=ACH.filter(a=>now[a.id]&&!had[a.id]);
     sheet(`<h2>Workout done</h2><div class="hero" style="margin:14px 0">
       <div class="stat"><div class="num">${Math.round((s.end-s.start)/6e4)}</div><div>minutes</div></div>
       <div class="stat"><div class="num">${merged.reduce((x,e)=>x+e.sets.length,0)}</div><div>sets</div></div>
       <div class="stat"><div class="num">${prs.length}</div><div>new PRs</div></div></div>
       ${pv?`<p><b>${fmtN(v)} ${U()}</b> volume vs ${fmtN(pv)} last ${esc(s.name)} — <b style="color:${v>=pv?'var(--good)':'var(--acc2)'}">${v>=pv?'+':''}${Math.round((v/pv-1)*100)}%</b></p>`:''}
+      ${unlocked.length?`<div class="unlock"><div class="sec" style="margin-top:0">Achievement${unlocked.length>1?'s':''} unlocked</div>${unlocked.map(a=>`<div class="who">${medal(a,true,'sm')}<span class="sp"><b>${esc(a.name)}</b><br><span class="muted small">${esc(descOf(a,U()))}</span></span></div>`).join('')}${ACC.profile?'<p class="muted small" style="margin:6px 0 0">Your friends will see this.</p>':''}</div>`:''}
       ${prs.length?`<div class="sec">Personal records</div><ul>${prs.map(e=>`<li><b>${esc(VR[e.v].name)}</b> — ${esc(fmtSets(e.sets,e.v))}</li>`).join('')}</ul>`:''}
       ${firsts.length?`<div class="sec">Baselines set</div><p class="muted small">${firsts.map(e=>esc(VR[e.v].name)).join(', ')}. Next time you'll get a target to beat.</p>`:''}
       <button class="pri" style="width:100%;margin-top:14px" data-act="closeov">Done</button>`)},
@@ -496,7 +548,8 @@ function vFriends(){
   <div class="row"><h2 class="sp">This week</h2><button class="ghost sm" data-act="refresh" aria-label="Refresh">${SOC.busy?'Loading…':'Refresh'}</button></div>
   ${SOC.err?`<p class="msg">Couldn't load friends: ${esc(SOC.err)}</p>`:''}
   <div class="card" style="margin-top:10px">${board.map(x=>{const mine=x.p.id===me.id,behind=x.done<x.goal,sent=SOC.nudged.has(x.p.id);
-    return`<div class="who"><div class="sp"><div class="row" style="gap:6px"><b>${esc(nameOf(x.p))}${mine?' (you)':''}</b>${x.streak>1?`<span class="tag k">${x.streak} week streak</span>`:''}</div>
+    const nb=SOC.ach.filter(r=>r.user_id===x.p.id&&ACH_BY_ID[r.id]).length;
+    return`<div class="who"><div class="sp"><div class="row" style="gap:6px"><button class="linkish" data-act="profile" data-id="${esc(x.p.id)}"><b>${esc(nameOf(x.p))}${mine?' (you)':''}</b></button>${SOC.achOk?`<span class="tag k">${nb} badge${nb===1?'':'s'}</span>`:''}${x.streak>1?`<span class="tag k">${x.streak} week streak</span>`:''}</div>
       <div class="vb" style="grid-template-columns:minmax(0,1fr) 92px;margin:6px 0 0"><i class="${x.done?'':'z'}" style="width:${x.done?Math.min(100,x.done/x.goal*100):100}%;${x.done>=x.goal?'background:var(--good)':''}"></i><span>${x.done} of ${x.goal} days</span></div></div>
       ${mine?'':behind?`<button class="sm ${sent?'ghost':'swap'}" data-act="nudge" data-id="${esc(x.p.id)}" ${sent?'disabled':''}>${sent?'Nudged':'Nudge'}</button>`:'<span class="tag g">On track</span>'}</div>`}).join('')}
     ${F.friends.length?'':'<p class="muted small" style="margin:8px 0 0">Add friends below and they show up here with their weekly progress.</p>'}</div>
@@ -506,9 +559,17 @@ function vFriends(){
    <p class="muted small" style="margin:10px 0 6px">Or send your invite link. It opens the app and adds you.</p>
    <div class="row"><code class="sp" style="font-size:14px">${esc(link)}</code><button class="sm ghost" data-act="invite" data-link="${esc(link)}">${navigator.share?'Share':'Copy'}</button></div>
    ${F.outgoing.length?`<p class="muted small" style="margin:12px 0 4px">Waiting for them to accept:</p>${F.outgoing.map(p=>`<div class="who"><span class="sp">@${esc(p.username)}</span><button class="sm ghost" data-act="unfriend" data-id="${esc(p.id)}">Cancel</button></div>`).join('')}`:''}</div>
+  ${vRecentAch(P)}
   <h2 style="margin:22px 0 10px">Recent workouts</h2>
   ${recent.length?recent.map(w=>post(w,P)).join(''):'<p class="muted">Finished workouts from you and your friends show up here.</p>'}
   ${F.friends.length?`<details style="margin-top:18px"><summary class="muted" style="cursor:pointer;min-height:44px;display:flex;align-items:center">Manage friends</summary>${F.friends.map(p=>`<div class="who"><span class="sp">${esc(nameOf(p))} <span class="muted small">@${esc(p.username)}</span></span><button class="sm ghost" data-act="unfriend" data-id="${esc(p.id)}" data-confirm="1">Remove</button></div>`).join('')}</details>`:''}`;
+}
+function vRecentAch(P){
+  if(!SOC.achOk)return'';
+  const since=Date.now()-14*864e5,list=SOC.ach.filter(r=>ACH_BY_ID[r.id]&&P[r.user_id]&&+new Date(r.earned_at)>=since).slice(0,20);
+  if(!list.length)return'';
+  return`<h2 style="margin:22px 0 10px">Recent achievements</h2><div class="card">${list.map(r=>{const a=ACH_BY_ID[r.id],mine=r.user_id===ACC.profile.id;
+    return`<button class="who" style="width:100%;background:none;text-align:left;padding:10px 0" data-act="profile" data-id="${esc(r.user_id)}">${medal(a,true,'sm')}<span class="sp"><b>${esc(nameOf(P[r.user_id]))}${mine?' (you)':''}</b> unlocked <b>${esc(a.name)}</b><br><span class="muted small">${esc(descOf(a,U()))}</span></span><span class="muted small">${esc(day(+new Date(r.earned_at)))}</span></button>`}).join('')}</div>`;
 }
 const RX=[['fire','🔥'],['strong','💪'],['clap','👏']];
 function post(w,P){
@@ -518,6 +579,7 @@ function post(w,P){
    <h3 style="margin-top:4px">${esc(w.name)}</h3>
    <div class="muted small">${n(sm.mins)} min · ${n(sm.sets)} sets${n(sm.prs)?` · <b style="color:var(--acc2)">${n(sm.prs)} PR${n(sm.prs)>1?'s':''}</b>`:''}</div>
    <ul>${ex.slice(0,10).map(e=>`<li>${esc(e.n)} <span>× ${n(e.s)}</span>${e.pr?' <b style="color:var(--acc2)">PR</b>':''}</li>`).join('')}</ul>
+   ${(Array.isArray(sm.ach)?sm.ach:[]).filter(id=>ACH_BY_ID[id]).map(id=>`<div class="who" style="border:0;padding:6px 0 0">${medal(ACH_BY_ID[id],true,'sm')}<span>Unlocked <b>${esc(ACH_BY_ID[id].name)}</b></span></div>`).join('')}
    <div class="row" style="margin-top:10px">${RX.map(([k,ic])=>{const c=w.reactions.filter(r=>r.kind===k).length,on=myR?.kind===k;
      return mine?(c?`<span class="tag k">${ic} ${c}</span>`:''):`<button class="sm ${on?'pri':'ghost'}" aria-pressed="${on}" data-act="react" data-o="${esc(w.user_id)}" data-w="${esc(w.id)}" data-k="${k}">${ic}${c?' '+c:''}</button>`}).join('')}
      <span class="sp"></span>${mine||p?.share_details?`<button class="sm ghost" data-act="detail" data-o="${esc(w.user_id)}" data-w="${esc(w.id)}">Sets</button>`:''}</div></article>`;
@@ -535,6 +597,15 @@ function vAccountCard(){
 }
 async function busy(btn,fn){if(btn){btn.disabled=true}try{await fn()}catch(e){toast(e.message||'Something went wrong')}finally{if(btn)btn.disabled=false}}
 Object.assign(A,{
+  achinfo(b){const a=ACH_BY_ID[b.dataset.id];if(!a)return;const own=!!b.dataset.own,e=own?myAch()[a.id]:null;let st='';
+    if(own){if(e)st=`<p><b>Unlocked ${esc(achDate(e.t))}</b></p>`;else{const [c,t]=achProgress(a);st=`<p class="muted">${t>1?`Progress: ${fmtN(c)} / ${fmtN(t)}`:'Not unlocked yet'}</p>${t>1?`<span class="mini" style="height:10px"><i style="width:${c/t*100}%"></i></span>`:''}`}}
+    sheet(`<div style="display:grid;justify-items:center;text-align:center;gap:8px">${medal(a,own?!!e:true,'lg')}<h2>${esc(a.name)}</h2><p style="margin:0">${esc(descOf(a,U()))}</p>${st}</div><button class="ghost" data-act="closeov" style="width:100%;margin-top:16px">Close</button>`)},
+  profile(b){const id=b.dataset.id,p=people()[id];if(!p)return;const mine=id===ACC.profile.id;
+    const earned={};for(const r of SOC.ach)if(r.user_id===id&&ACH_BY_ID[r.id])earned[r.id]={t:+new Date(r.earned_at)};
+    if(mine)Object.assign(earned,myAch());const nE=Object.keys(earned).filter(k=>ACH_BY_ID[k]).length;
+    sheet(`<h2>${esc(nameOf(p))}${mine?' (you)':''}</h2><p class="muted" style="margin:4px 0 10px">@${esc(p.username)} · ${nE} of ${ACH.length} achievements</p>
+      ${SOC.achOk?(nE?badgeGrid(earned,false):'<p class="muted">No achievements yet.</p>'):'<p class="muted">Achievements aren\'t set up on the server yet.</p>'}
+      <button class="ghost" data-act="closeov" style="width:100%;margin-top:16px">Close</button>`)},
   nohint(){try{localStorage.setItem('gymlog.nohint','1')}catch{}route()},
   seen(){const ids=SOC.inbox.map(x=>x.id);SOC.inbox=[];route();cloud.markNudgesSeen(ids).catch(()=>{})},
   authmode(){ACC.mode=ACC.mode==='signup'?'signin':'signup';ACC.msg='';route()},

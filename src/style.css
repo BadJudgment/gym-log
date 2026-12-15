@@ -105,3 +105,19 @@ main{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .dl{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:10px}
 button:disabled{opacity:.6;cursor:default}
 code{overflow-wrap:anywhere;background:var(--card);padding:6px 8px;border-radius:8px}
+/* achievements */
+.ach{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr));gap:10px}
+.badge{background:var(--bg);border-radius:14px;padding:14px 10px;display:grid;gap:6px;justify-items:center;text-align:center;font-weight:400;height:auto}
+.badge b{font-size:15px;line-height:1.2}
+.badge>span:last-child{font-size:13px;color:var(--mut);display:grid;gap:4px;justify-items:center;width:100%}
+.badge.locked b{color:var(--mut)}
+.medal{width:56px;height:56px;flex:none;border-radius:50%;display:grid;place-items:center;color:#fff;box-shadow:inset 0 -4px 0 #0003,0 0 0 3px var(--bg),0 0 0 5px currentColor}
+.medal svg{width:28px;height:28px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.medal.t1{background:#b8692e;color:#b8692e}.medal.t2{background:#7d8896;color:#7d8896}.medal.t3{background:#d19b0a;color:#d19b0a}
+.medal.off{background:var(--line);color:var(--line);box-shadow:none}.medal.off svg{stroke:var(--mut)}
+.medal.sm{width:40px;height:40px;box-shadow:inset 0 -3px 0 #0003}.medal.sm svg{width:20px;height:20px}
+.medal.lg{width:96px;height:96px}.medal.lg svg{width:48px;height:48px}
+.mini{display:block;height:6px;width:100%;background:var(--line);border-radius:3px;overflow:hidden}.mini i{display:block;height:100%;background:var(--acc)}
+.unlock{background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:10px;border:2px solid #d19b0a}
+.linkish{background:none;padding:0;min-height:0;color:inherit;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.nexta .who{border-bottom:1px solid var(--line)}.nexta .who:last-child{border-bottom:0}
