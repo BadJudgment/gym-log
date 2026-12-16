@@ -1,6 +1,7 @@
 import * as cloud from './cloud.js';
 import {KIND,FAM,GROUPS,RAW,TPL,STEP,DAYS,SPLITS,EQUIP_DEF} from './data.js';
 import {ACH,ACH_GROUPS,ACH_BY_ID,scan,targetOf,descOf,medal} from './achievements.js';
+import {figureSVG,hasFigure,INFO} from './figures.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const S={sessions:[],active:null,prefs:{unit:'lb',rest:90,last:{},lastB:{},step:{},custom:[],customMoves:[],plan:null,equip:null,rotate:true},rest:null};
@@ -187,9 +188,20 @@ function streakOf(times){const weeks=new Set(times.map(weekStart)),wk=weekStart(
 /* ---------- ui helpers ---------- */
 let toastT;
 function toast(msg,undo){const el=$('#toast');clearTimeout(toastT);el.innerHTML=`<div class="toast" role="status"><span>${esc(msg)}</span>${undo?'<button data-act="undo">Undo</button>':''}</div>`;toast.undo=undo;toastT=setTimeout(()=>{el.innerHTML='';toast.undo=null},6000)}
-function sheet(html){$('#ovl').innerHTML=html?`<div class="ov" data-act="closeov"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`:'';if(html)$('#ovl .sheet button, #ovl .sheet input')?.focus()}
+function sheet(html){$('#ovl').innerHTML=html?`<div class="ov" data-act="closeov"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`:'';if(html)$('#ovl .sheet button, #ovl .sheet input')?.focus({preventScroll:true})}
 function ask(q,yes,label='Yes'){ask.fn=yes;sheet(`<h3>${esc(q)}</h3><div class="row" style="margin-top:16px"><button class="ghost" data-act="closeov">Cancel</button><button class="pri" data-act="askyes">${esc(label)}</button></div>`)}
 const kindTag=v=>`<span class="tag k">${esc(KIND[VR[v]?.k]||'')}</span>`;
+const thumb=v=>hasFigure(v)?figureSVG(v):'';
+const akaOf=v=>INFO[v]?.[0]||'';
+// The exercise info sheet: a large moving diagram, other names, and how to do it. back: 'swap:<i>' returns to the swap list.
+function exInfo(v,back=''){
+  const V=VR[v];if(!V)return;const M=MV[V.m]||Object.values(MV).find(m=>m.vars.includes(v)),I=INFO[v];
+  sheet(`<div class="figbig">${hasFigure(v)?figureSVG(v,'anim'):`<p class="muted small">No diagram for your own versions yet.</p>`}</div>
+  <h3>${esc(V.name)}</h3><p class="muted small" style="margin:2px 0 10px">${esc(KIND[V.k]||'')}${M?` · ${esc(M.g)} · ${esc(M.name)}`:''}</p>
+  ${I?`<p style="margin:0 0 8px"><b>Also called:</b> ${esc(I[0])}</p><p style="margin:0 0 8px">${esc(I[1])}</p>`:''}
+  ${hasFigure(v)?`<p class="muted small" style="margin:0">Faded figure: where you start. Solid: where you finish. Orange: the part that moves.</p>`:''}
+  <div class="row" style="margin-top:16px"><span class="sp"></span>${back?`<button class="ghost" data-act="exback" data-back="${esc(back)}">Back</button>`:''}<button class="ghost" data-act="closeov">Close</button></div>`);
+}
 
 /* ---------- stats ---------- */
 function weekStart(t){const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime()}
@@ -287,7 +299,7 @@ function card(e,i){
   const now=doneSets.length&&k!=='A'?doneSets.reduce((x,s)=>x+n(s.w)*n(s.r),0):0;
   const lastV=t.last&&k!=='A'?t.last.sets.reduce((x,s)=>x+n(s.w)*n(s.r),0):0;
   const steps=[...new Set([STEP[u][k],2.5,5,10,15,20,stepOf(e.v)])].sort((a,b)=>a-b);
-  return`<article class="ex"><header><div class="sp"><div class="grp">${esc(M.g)} · ${esc(M.name)} · ${M.lo}–${M.hi} reps</div><h3>${esc(V.name)}</h3></div>
+  return`<article class="ex"><header>${hasFigure(e.v)?`<button class="figbtn" data-act="exinfo" data-v="${esc(e.v)}" aria-label="What is ${esc(V.name)}?">${thumb(e.v)}</button>`:''}<div class="sp"><div class="grp">${esc(M.g)} · ${esc(M.name)} · ${M.lo}–${M.hi} reps</div><h3>${esc(V.name)}</h3>${hasFigure(e.v)?`<button class="linkish small" data-act="exinfo" data-v="${esc(e.v)}">How to do it</button>`:''}</div>
     <button class="swap sm" data-act="swap" data-i="${i}">⇄ Swap</button></header>
     <div class="tgt">${goal}<p>${esc(t.msg)}${t.stall?' <b>Stuck for 3 sessions.</b> Try a swap to another version for a few weeks, or drop about 10% and build back.':''}</p></div>
     <table class="sets"><thead><tr><th>Set</th><th>${esc(wl)}</th><th>Reps</th><th>Done</th></tr></thead><tbody>${rows}</tbody></table>
@@ -301,16 +313,17 @@ function swapSheet(i){
   const anyDone=e.sets.some(s=>s.d);
   sheet(`<h3>Swap ${esc(M.name)}</h3><p class="muted small">${anyDone?'Sets you already finished stay logged on the current version; the rest move to the new one.':'Your target is worked out from your history on whichever version you pick.'}</p>
   ${fams.map(f=>{const vs=M.vars.filter(v=>FAM[VR[v].k]===f);if(!vs.length)return'';return`<div class="sec">${f}</div>`+vs.map(v=>{const h=hist(v)[0];
-    return`<button class="opt${v===e.v?' cur':''}" data-act="pick" data-i="${i}" data-v="${esc(v)}"><span>${esc(VR[v].name)}<small>${h?'Last '+esc(day(h.t))+': '+esc(fmtSets(h.sets,v)):'Not logged yet'}</small></span>${kindTag(v)}</button>`}).join('')}).join('')}
+    return`<div class="optw"><button class="opt${v===e.v?' cur':''}" data-act="pick" data-i="${i}" data-v="${esc(v)}">${thumb(v)}<span class="sp">${esc(VR[v].name)}${akaOf(v)?`<small>Also: ${esc(akaOf(v))}</small>`:''}<small>${h?'Last '+esc(day(h.t))+': '+esc(fmtSets(h.sets,v)):'Not logged yet'}</small></span>${kindTag(v)}</button>${hasFigure(v)?`<button class="ghost sm info" data-act="exinfo" data-v="${esc(v)}" data-back="swap:${i}" aria-label="How to do ${esc(VR[v].name)}">?</button>`:''}</div>`}).join('')}).join('')}
   <div class="row" style="margin-top:16px"><a href="#library" data-act="closeov" class="small" style="color:var(--acc2)">Add your own version</a><span class="sp"></span><button class="ghost" data-act="closeov">Close</button></div>`);
 }
 function addSheet(q=''){
-  sheet(`<h3>Add exercise</h3><input id="q" placeholder="Search, e.g. curl or leg" value="${esc(q)}" aria-label="Search exercises" style="margin:8px 0"><div id="qlist">${addList(q)}</div>`);
+  sheet(`<h3>Add exercise</h3><input id="q" placeholder="Search, e.g. curl, leg or pec deck" value="${esc(q)}" aria-label="Search exercises" style="margin:8px 0"><div id="qlist">${addList(q)}</div>`);
   const el=$('#q');el.focus();el.setSelectionRange(q.length,q.length);
 }
 function addList(q){q=q.trim().toLowerCase();
-  return GROUPS.map(g=>{const ms=Object.values(MV).filter(m=>m.g===g&&(!q||m.name.toLowerCase().includes(q)||m.vars.some(v=>VR[v].name.toLowerCase().includes(q))));
-    return ms.length?`<div class="sec">${g}</div>`+ms.map(m=>{const v=S.prefs.last[m.id]||m.vars[0];return`<button class="opt" data-act="addm" data-m="${esc(m.id)}"><span>${esc(m.name)}<small>${esc(VR[v]?.name||'')}</small></span><span class="muted small">${m.vars.length} versions</span></button>`}).join(''):''}).join('')||'<p class="muted">Nothing matches. Add it under Exercises.</p>';}
+  return GROUPS.map(g=>{const ms=Object.values(MV).filter(m=>m.g===g&&(!q||m.name.toLowerCase().includes(q)||m.vars.some(v=>VR[v].name.toLowerCase().includes(q)||akaOf(v).toLowerCase().includes(q))));
+    return ms.length?`<div class="sec">${g}</div>`+ms.map(m=>{const v=S.prefs.last[m.id]||m.vars[0];const hit=q&&m.vars.find(x=>!m.name.toLowerCase().includes(q)&&!VR[x].name.toLowerCase().includes(q)&&akaOf(x).toLowerCase().includes(q));
+      return`<button class="opt" data-act="addm" data-m="${esc(m.id)}">${thumb(hit||v)}<span class="sp">${esc(m.name)}${hit?`<small>Matches ${esc(VR[hit].name)}: ${esc(akaOf(hit))}</small>`:''}<small>${esc(VR[v]?.name||'')}</small></span><span class="muted small">${m.vars.length} versions</span></button>`}).join(''):''}).join('')||'<p class="muted">Nothing matches. Add it under Exercises.</p>';}
 
 function vHistory(){
   const ss=[...S.sessions].sort((a,b)=>b.start-a.start);
@@ -370,9 +383,9 @@ const chartRO=new ResizeObserver(()=>drawChart());
 
 function vLibrary(){
   const moves=Object.values(MV);
-  return`${vAccountCard()}<h2>Exercises</h2><p class="muted">Every exercise is a movement with several versions. Swapping keeps a separate history per version, so a machine number never gets mixed up with a dumbbell one.</p>
+  return`${vAccountCard()}<h2>Exercises</h2><p class="muted">Every exercise is a movement with several versions. Swapping keeps a separate history per version, so a machine number never gets mixed up with a dumbbell one. Tap a version to see a diagram and the other names it goes by.</p>
   ${GROUPS.map(g=>`<div class="sec">${g}</div>`+moves.filter(m=>m.g===g).map(m=>`<div class="mv"><b>${esc(m.name)}</b> <span class="muted small">${m.lo}–${m.hi} reps</span>
-    <div class="row">${m.vars.map(v=>`<span class="tag k" title="${esc(KIND[VR[v].k])}">${esc(VR[v].name)}${VR[v].custom?` <button class="sm" style="min-height:24px;padding:0 4px;background:transparent" data-act="delvar" data-v="${esc(v)}" aria-label="Delete ${esc(VR[v].name)}">×</button>`:''}</span>`).join('')}</div></div>`).join('')).join('')}
+    <div class="row">${m.vars.map(v=>`<span class="tag k" title="${esc(KIND[VR[v].k])}">${VR[v].custom?esc(VR[v].name):`<button class="chipbtn" data-act="exinfo" data-v="${esc(v)}">${esc(VR[v].name)}</button>`}${VR[v].custom?` <button class="sm" style="min-height:24px;padding:0 4px;background:transparent" data-act="delvar" data-v="${esc(v)}" aria-label="Delete ${esc(VR[v].name)}">×</button>`:''}</span>`).join('')}</div></div>`).join('')).join('')}
   <div class="card" style="margin-top:24px"><h2>Add your own</h2><p class="muted small">A machine your gym has that isn't listed, or a new movement entirely.</p>
   <form id="cf" style="display:grid;gap:10px">
    <label>Name<input id="cname" required placeholder="e.g. Plate-loaded incline press"></label>
@@ -610,6 +623,8 @@ function vAccountCard(){
 }
 async function busy(btn,fn){if(btn){btn.disabled=true}try{await fn()}catch(e){toast(e.message||'Something went wrong')}finally{if(btn)btn.disabled=false}}
 Object.assign(A,{
+  exinfo(b){exInfo(b.dataset.v,b.dataset.back||'')},
+  exback(b){const[k,i]=b.dataset.back.split(':');if(k==='swap'&&S.active?.ex[+i])swapSheet(+i);else sheet('')},
   achinfo(b){const a=ACH_BY_ID[b.dataset.id];if(!a)return;const own=!!b.dataset.own,e=own?myAch()[a.id]:null;let st='';
     if(own){const ws=e?.sid&&S.sessions.find(x=>x.id===e.sid);
       if(e)st=`<p><b>Unlocked ${esc(achDate(e.t))}</b>${ws?`<br><span class="muted">Earned in your ${esc(ws.name||'Workout')} workout on ${esc(dayL(ws.start))}</span>`:''}</p>`;

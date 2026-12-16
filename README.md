@@ -11,6 +11,7 @@ It's a web app you install on your phone (a PWA). There's no App Store and nothi
 - **Progress:** strength charts per exercise version, weekly volume, PRs and streaks.
 - **Friends:** add by username or invite link, weekly goal progress, a feed of workouts with 🔥 💪 👏 reactions, and one nudge per friend per day.
 - **Achievements:** 34 badges for milestones, streaks, PRs, total weight lifted, trying new exercise versions and more. They're worked out from your history, and friends see them in the feed and on your profile.
+- **Exercise diagrams:** every built-in exercise has a placard-style drawing (faded start, solid finish), the other names gyms use for it, and a short how-to. Tap the picture on an exercise, the ? in the swap list, or any version under More. Search finds other names too, so "pec deck" or "VKR" works.
 - **Privacy:** friends see exercise names, set counts and PRs. Weights and reps are visible only if you allow it under More → Account.
 - **Offline:** logs without signal and syncs when you're back online.
 - **Account deletion:** delete your account and data from inside the app.
