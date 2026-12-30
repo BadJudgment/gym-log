@@ -402,6 +402,9 @@ function vLibrary(){
   <div class="card"><h2>Settings</h2><div class="grid" style="margin-top:10px">
    <label>Units<select id="unit"><option value="lb" ${U()==='lb'?'selected':''}>Pounds (lb)</option><option value="kg" ${U()==='kg'?'selected':''}>Kilograms (kg)</option></select></label>
    <label>Rest timer (seconds)<input id="restsec" type="number" inputmode="numeric" value="${esc(S.prefs.rest)}"></label></div>
+   <div class="row" style="margin-top:8px"><label class="row" style="display:flex;color:var(--ink);font-size:15px;min-height:44px;margin-right:10px"><input type="checkbox" id="restsnd" ${S.prefs.restSound!==false?'checked':''}> Sound when rest is over</label>
+   <label class="row" style="display:flex;color:var(--ink);font-size:15px;min-height:44px;margin-right:10px"><input type="checkbox" id="restvibe" ${S.prefs.restVibe!==false?'checked':''}> Vibrate (Android)</label>
+   <button class="ghost sm" data-act="testchime">Test</button></div>
    <fieldset style="border:1px solid var(--line);border-radius:12px;margin:14px 0 0;padding:10px 14px"><legend class="small muted">Equipment I use</legend>
    <div class="row">${Object.entries(KIND).map(([k,v])=>`<label class="row" style="display:flex;color:var(--ink);font-size:15px;min-height:44px;margin-right:10px"><input type="checkbox" id="eq-${k}" ${(S.prefs.equip||EQUIP_DEF).includes(k)?'checked':''}> ${v}</label>`).join('')}</div>
    <p class="muted small" style="margin:4px 0 0">Your plan only picks versions you've ticked. You can still swap to anything.</p></fieldset>
@@ -425,12 +428,23 @@ function route(){
 window.addEventListener('hashchange',()=>{route();scrollTo(0,0)});
 
 /* ---------- timers ---------- */
+// Rest-over chime, made with Web Audio so there is no sound file. Phones only allow audio after a tap,
+// so the audio is unlocked when a set is ticked (or the test button is pressed).
+let actx=null;
+function audioUnlock(){try{if(navigator.audioSession)navigator.audioSession.type='transient';actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state!=='running')actx.resume()}catch{}}
+function chime(){
+  if(S.prefs.restSound!==false&&actx){try{if(actx.state!=='running')actx.resume();const t0=actx.currentTime+.02;
+    for(const [f,dt] of [[880,0],[1318.5,.18],[1760,.36]]){const o=actx.createOscillator(),g=actx.createGain();o.type='sine';o.frequency.value=f;
+      g.gain.setValueAtTime(0,t0+dt);g.gain.linearRampToValueAtTime(.35,t0+dt+.015);g.gain.exponentialRampToValueAtTime(.001,t0+dt+.45);o.connect(g).connect(actx.destination);o.start(t0+dt);o.stop(t0+dt+.5)}}catch{}}
+  if(S.prefs.restVibe!==false)try{navigator.vibrate?.([200,100,200])}catch{}
+}
 function mmss(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
 function tick(){
   const el=$('#elapsed');if(el&&S.active)el.textContent=(S.active.paused?'Paused · ':'')+mmss(activeMs(S.active)/1000);
   const r=S.rest,box=$('#rest');
   if(!r){if(box.innerHTML)box.innerHTML='';return}
   const left=(r.end-Date.now())/1000;
+  if(left<=0&&!r.rang){r.rang=1;if(left>-5)chime()}
   if(left<=-20){S.rest=null;box.innerHTML='';return}
   if(!box.firstChild)box.innerHTML=`<div class="restbar" role="timer"><div class="in"><div><div class="small" id="rlab"></div><div class="num" id="rnum"></div></div><span class="sp"></span><button data-act="rest30">+30s</button><button data-act="restskip">Skip</button></div><div class="pg"><i id="rpg"></i></div></div>`;
   $('#rlab').textContent=left>0?'Rest':'Rest over — next set';
@@ -457,7 +471,7 @@ const A={
   done(b){const e=S.active.ex[+b.dataset.i],s=e.sets[+b.dataset.j];
     if(!s.d&&(s.r===''||s.r==null)){toast('Enter your reps first');return}
     if(!s.d&&VR[e.v].k!=='W'&&VR[e.v].k!=='A'&&(s.w===''||s.w==null)){toast('Enter the weight first');return}
-    s.d=!s.d;if(s.d&&S.active.paused){resumeWorkout();toast('Workout resumed')}if(s.d){const len=n(S.prefs.rest)||90;S.rest={end:Date.now()+len*1000,len}}
+    audioUnlock();s.d=!s.d;if(s.d&&S.active.paused){resumeWorkout();toast('Workout resumed')}if(s.d){const len=n(S.prefs.rest)||90;S.rest={end:Date.now()+len*1000,len}}
     saveActive();const y=scrollY;route();scrollTo(0,y)},
   addset(b){const e=S.active.ex[+b.dataset.i],l=e.sets.at(-1);e.sets.push({w:l?l.w:'',r:l?l.r:'',d:false});saveActive();const y=scrollY;route();scrollTo(0,y)},
   rmset(b){const e=S.active.ex[+b.dataset.i];if(e.sets.length>1){e.sets.pop();saveActive();const y=scrollY;route();scrollTo(0,y)}},
@@ -466,6 +480,7 @@ const A={
   add(){addSheet()},
   addm(b){const m=b.dataset.m;S.active.ex.push(newEx(m));saveActive();sheet('');route();setTimeout(()=>document.querySelectorAll('.ex')[S.active.ex.length-1]?.scrollIntoView({block:'center'}),30)},
   pause(){pauseWorkout()},
+  testchime(){audioUnlock();const s=S.prefs.restSound,v=S.prefs.restVibe;S.prefs.restSound=true;S.prefs.restVibe=true;chime();S.prefs.restSound=s;S.prefs.restVibe=v},
   resume(){resumeWorkout()},
   cancel(){ask('Discard this workout? Nothing from it will be saved.',()=>{S.active=null;S.rest=null;saveActive();route()},'Discard')},
   finish(){
@@ -493,7 +508,7 @@ const A={
   undo(){const f=toast.undo;$('#toast').innerHTML='';toast.undo=null;f&&f()},
   closeov(b,ev){if(b.classList.contains('ov')&&ev.target!==b)return;sheet('')},
   askyes(){const f=ask.fn;sheet('');f&&f()},
-  rest30(){if(S.rest){S.rest.end=Math.max(S.rest.end,Date.now())+30000;S.rest.len+=30;tick()}},
+  rest30(){if(S.rest){S.rest.end=Math.max(S.rest.end,Date.now())+30000;S.rest.len+=30;S.rest.rang=0;tick()}},
   restskip(){S.rest=null;tick()},
   async export(){try{await navigator.clipboard.writeText(JSON.stringify({sessions:S.sessions,prefs:S.prefs}));toast('Copied your data')}catch{sheet(`<h3>Your data</h3><p class="muted small">Select all and copy.</p><textarea readonly style="min-height:200px">${esc(JSON.stringify({sessions:S.sessions,prefs:S.prefs}))}</textarea><button class="ghost" data-act="closeov" style="margin-top:10px">Close</button>`)}},
   import(){sheet(`<h3>Import data</h3><p class="muted small">Paste data copied from this app. Workouts are added; ones you already have are skipped.</p><textarea id="imp" aria-label="Data to import"></textarea><div class="row" style="margin-top:10px"><button class="ghost" data-act="closeov">Cancel</button><button class="pri" data-act="doimport">Import</button></div>`)},
@@ -517,6 +532,8 @@ document.addEventListener('change',ev=>{const t=ev.target;
   else if(t.id==='unit'){S.prefs.unit=t.value;S.prefs.step={};savePrefs();toast('Units set to '+t.value)}
   else if(t.id==='restsec'){S.prefs.rest=Math.max(10,n(t.value)||90);savePrefs();toast('Rest timer saved')}
   else if(t.id.startsWith('eq-')){const k=t.id.slice(3),set=new Set(S.prefs.equip||EQUIP_DEF);t.checked?set.add(k):set.delete(k);S.prefs.equip=[...set];savePrefs()}
+  else if(t.id==='restsnd'){S.prefs.restSound=t.checked;savePrefs()}
+  else if(t.id==='restvibe'){S.prefs.restVibe=t.checked;savePrefs()}
   else if(t.id==='rot'){S.prefs.rotate=t.checked;savePrefs()}
   else if(t.id==='cmove')$('#newm').style.display=t.value?'none':''});
 document.addEventListener('submit',ev=>{if(ev.target.id!=='cf')return;ev.preventDefault();
