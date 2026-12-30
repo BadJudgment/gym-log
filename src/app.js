@@ -235,6 +235,10 @@ function groupSets(){const wk=weekStart(Date.now()),c={},lastT={};GROUPS.forEach
   if(S.active)for(const e of S.active.ex){const g=MV[e.m]?.g;if(g){const d=e.sets.filter(x=>x.d).length;c[g]+=d;if(d)lastT[g]=Date.now()}}
   return{c,lastT}}
 function newEx(m,v,cnt){v=v||pickVer(m);const t=target(m,v,cnt);return{k:uid(),m,v,sets:t.sets.map(s=>({w:s.w,r:s.r,d:false}))}}
+// Workout time that counts: the clock stops while the workout is paused.
+const activeMs=a=>Math.max(0,(a.paused||Date.now())-a.start-(a.pausedMs||0));
+function pauseWorkout(){const a=S.active;if(!a||a.paused)return;a.paused=Date.now();if(S.rest){a.restLeft=Math.max(0,S.rest.end-Date.now());a.restLen=S.rest.len;S.rest=null}saveActive();route()}
+function resumeWorkout(){const a=S.active;if(!a||!a.paused)return;a.pausedMs=(a.pausedMs||0)+Date.now()-a.paused;delete a.paused;if(a.restLeft>0)S.rest={end:Date.now()+a.restLeft,len:a.restLen||90};delete a.restLeft;delete a.restLen;saveActive();route()}
 function startWorkout(name,moves,pd){S.active={id:'s'+uid(),name,start:Date.now(),...(pd!=null?{plan:pd,split:plan().split}:{}),ex:moves.filter(m=>MV[m]).map(m=>newEx(m))};saveActive();route()}
 function nextTpl(){const last=[...S.sessions].sort((a,b)=>b.start-a.start)[0];const cyc=['Push','Pull','Legs'];if(!last)return'Full body';const i=cyc.indexOf(last.name);return i>=0?cyc[(i+1)%3]:last.name==='Upper'?'Lower':last.name==='Lower'?'Upper':'Push'}
 
@@ -258,7 +262,8 @@ function vToday(){
         <button class="tpl" data-act="tpl" data-n=""><b>Empty workout</b><span>Add exercises as you go.</span></button></div></details>`;
   }
   const a=S.active;
-  return`<div class="wk"><div class="row"><input id="wname" aria-label="Workout name" value="${esc(a.name)}"><span class="sp"></span><span class="muted" id="elapsed"></span></div>
+  return`<div class="wk"><div class="row"><input id="wname" aria-label="Workout name" value="${esc(a.name)}"><span class="sp"></span><span class="muted" id="elapsed"></span>${a.paused?`<button class="pri sm" data-act="resume">▶ Resume</button>`:`<button class="ghost sm" data-act="pause" aria-label="Pause workout">❚❚ Pause</button>`}</div>
+    ${a.paused?`<div class="paused" role="status"><b>Workout paused.</b> The clock is stopped and everything you've logged is saved, even if you close the app. Tap Resume when you're back.</div>`:''}
     <div class="row" style="margin-top:8px"><button class="ghost sm" data-act="cancel">Discard</button><span class="sp"></span><button class="ghost sm" data-act="add">Add exercise</button><button class="pri sm" data-act="finish">Finish workout</button></div></div>
     ${a.ex.map((e,i)=>card(e,i)).join('')||'<div class="empty muted">No exercises yet.</div>'}
     <button class="ghost" style="width:100%" data-act="add">Add exercise</button>`;
@@ -422,7 +427,7 @@ window.addEventListener('hashchange',()=>{route();scrollTo(0,0)});
 /* ---------- timers ---------- */
 function mmss(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
 function tick(){
-  const el=$('#elapsed');if(el&&S.active)el.textContent=mmss((Date.now()-S.active.start)/1000);
+  const el=$('#elapsed');if(el&&S.active)el.textContent=(S.active.paused?'Paused · ':'')+mmss(activeMs(S.active)/1000);
   const r=S.rest,box=$('#rest');
   if(!r){if(box.innerHTML)box.innerHTML='';return}
   const left=(r.end-Date.now())/1000;
@@ -452,7 +457,7 @@ const A={
   done(b){const e=S.active.ex[+b.dataset.i],s=e.sets[+b.dataset.j];
     if(!s.d&&(s.r===''||s.r==null)){toast('Enter your reps first');return}
     if(!s.d&&VR[e.v].k!=='W'&&VR[e.v].k!=='A'&&(s.w===''||s.w==null)){toast('Enter the weight first');return}
-    s.d=!s.d;if(s.d){const len=n(S.prefs.rest)||90;S.rest={end:Date.now()+len*1000,len}}
+    s.d=!s.d;if(s.d&&S.active.paused){resumeWorkout();toast('Workout resumed')}if(s.d){const len=n(S.prefs.rest)||90;S.rest={end:Date.now()+len*1000,len}}
     saveActive();const y=scrollY;route();scrollTo(0,y)},
   addset(b){const e=S.active.ex[+b.dataset.i],l=e.sets.at(-1);e.sets.push({w:l?l.w:'',r:l?l.r:'',d:false});saveActive();const y=scrollY;route();scrollTo(0,y)},
   rmset(b){const e=S.active.ex[+b.dataset.i];if(e.sets.length>1){e.sets.pop();saveActive();const y=scrollY;route();scrollTo(0,y)}},
@@ -460,12 +465,14 @@ const A={
   rmex(b){const i=+b.dataset.i,x=S.active.ex,old=x[i];x.splice(i,1);saveActive();route();toast('Removed '+VR[old.v].name,()=>{S.active.ex.splice(i,0,old);saveActive();route()})},
   add(){addSheet()},
   addm(b){const m=b.dataset.m;S.active.ex.push(newEx(m));saveActive();sheet('');route();setTimeout(()=>document.querySelectorAll('.ex')[S.active.ex.length-1]?.scrollIntoView({block:'center'}),30)},
+  pause(){pauseWorkout()},
+  resume(){resumeWorkout()},
   cancel(){ask('Discard this workout? Nothing from it will be saved.',()=>{S.active=null;S.rest=null;saveActive();route()},'Discard')},
   finish(){
     const a=S.active,ex=a.ex.map(e=>({m:e.m,v:e.v,sets:e.sets.filter(s=>s.d).map(s=>({w:n(s.w),r:n(s.r)}))})).filter(e=>e.sets.length);
     if(!ex.length){ask('No sets are ticked as done yet. Discard this workout?',()=>{S.active=null;saveActive();route()},'Discard');return}
     const merged=[];for(const e of ex){const p=merged.find(x=>x.v===e.v);p?p.sets.push(...e.sets):merged.push(e)}
-    const s={id:a.id,name:a.name||'Workout',start:a.start,end:Date.now(),ex:merged,...(a.plan!=null?{plan:a.plan,split:a.split}:{})};
+    const s={id:a.id,name:a.name||'Workout',start:a.start,end:a.start+activeMs(a),ex:merged,...(a.plan!=null?{plan:a.plan,split:a.split}:{})};
     const pl=plan();if(a.plan!=null&&pl&&pl.split===a.split){pl.next=(a.plan+1)%split()[2].length;savePrefs()}
     const prs=merged.filter(e=>{const pb=bestEver(e.v);return pb!==null&&best(e.sets,e.v)>pb});
     const firsts=merged.filter(e=>bestEver(e.v)===null);

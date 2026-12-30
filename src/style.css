@@ -142,3 +142,4 @@ code{overflow-wrap:anywhere;background:var(--card);padding:6px 8px;border-radius
 .optw .info{margin-top:6px;min-height:0;width:44px;padding:0;font-size:18px}
 .chipbtn{background:none;min-height:0;padding:0;font:inherit;font-weight:inherit;color:inherit;border-radius:0;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
 .mv .tag.k{padding:4px 10px}
+.paused{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--card);border-left:4px solid var(--acc);font-size:14px}
